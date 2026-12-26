@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Sprečavanje keširanja u Viberu i pregledačima -->
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <title>Naša priča - Rođendanska avantura</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDK skripte -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Poppins', sans-serif; }
+        .quiz-gradient { background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 50%, #1e40af 100%); }
+        
+        @keyframes errorFlash {
+            0% { background-color: #ef4444; border-color: #f87171; }
+            50% { background-color: #7f1d1d; border-color: #991b1b; }
+            100% { background-color: #ef4444; border-color: #f87171; }
+        }
+        .error-flash {
+            animation: errorFlash 0.3s ease-in-out 3;
+        }
+    </style>
+</head>
+<body class="quiz-gradient min-h-screen text-white flex flex-col justify-between">
+
+    <!-- Zaglavlje -->
+    <header class="p-4 flex justify-between items-center bg-black/30 backdrop-blur-md shadow-lg">
+        <h1 id="headerTitle" class="text-xl font-bold tracking-wider text-yellow-300">⭐ Naša priča ⭐</h1>
+        <div class="flex gap-2">
+            <button onclick="openAdminModal()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold px-3 py-1.5 rounded-lg shadow transition">Admin</button>
+        </div>
+    </header>
+
+    <!-- Glavni sadržaj -->
+    <main id="appContainer" class="max-w-md mx-auto p-4 w-full flex-grow flex flex-col justify-center">
+        <!-- Dinamički ekran -->
+    </main>
+
+    <!-- Footer -->
+    <footer class="p-3 text-center text-xs text-blue-200 bg-black/20">
+        Kreirano s ljubavlju za tebe ❤️
+    </footer>
+
+    <!-- Admin Login Modal -->
+    <div id="adminLoginModal" class="fixed inset-0 bg-black/70 flex items-center justify-center p-4 hidden z-50">
+        <div class="bg-slate-900 border border-blue-500/50 p-6 rounded-2xl w-full max-w-sm shadow-2xl text-white">
+            <h3 class="text-lg font-bold mb-3 text-yellow-300">Administratorska šifra</h3>
+            <p class="text-xs text-slate-300 mb-4">Unesi šifru da pristupiš panelu:</p>
+            <input type="password" id="adminPasswordInput" placeholder="Unesi šifru..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white mb-4 focus:outline-none focus:border-blue-500">
+            <div class="flex justify-end gap-2">
+                <button onclick="closeAdminModal()" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-semibold">Otkaži</button>
+                <button onclick="checkAdminPassword()" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-xs font-semibold">Potvrdi</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Logika aplikacije i sinhronizacija -->
+    <script>
+        // Bezbedno skladište prilagođeno za Viber WebView (sprečava pucanje ako je storage blokiran)
+        const memoryFallback = {};
+        function safeGetLocal(key) {
+            try { return localStorage.getItem(key); } catch (e) { return memoryFallback[key] || null; }
+        }
+        function safeSetLocal(key, val) {
+            try { localStorage.setItem(key, val); } catch (e) { memoryFallback[key] = val; }
+        }
+        function safeRemoveLocal(key) {
+            try { localStorage.removeItem(key); } catch (e) { delete memoryFallback[key]; }
+        }
+        function safeGetSession(key) {
+            try { return sessionStorage.getItem(key); } catch (e) { return memoryFallback['s_' + key] || null; }
+        }
+        function safeSetSession(key, val) {
+            try { sessionStorage.setItem(key, val); } catch (e) { memoryFallback['s_' + key] = val; }
+        }
+        function safeRemoveSession(key) {
+            try { sessionStorage.removeItem(key); } catch (e) { delete memoryFallback['s_' + key]; }
+        }
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBbmGF3kYpaEjyHZHPTv-OMvW0PKhu_XaQ",
+            authDomain: "nasaprica-39502.firebaseapp.com",
+            databaseURL: "https://nasaprica-39502-default-rtdb.firebaseio.com",
+            projectId: "nasaprica-39502",
+            storageBucket: "nasaprica-39502.firebasestorage.app",
+            messagingSenderId: "807819166469",
+            appId: "1:807819166469:web:6e0e5334552d630990ad6c",
+            measurementId: "G-1QKBG8RY19"
+        };
+
+        let useFirebase = false;
+        let dbRef = null;
+        let timerInterval = null;
+
+        try {
+            firebase.initializeApp(firebaseConfig);
+            dbRef = firebase.database().ref('nasa_prica_game_state');
+            useFirebase = true;
+        } catch (e) {
+            console.log("Firebase init error:", e);
+        }
+
+        // Lista predefinisanih lokacija za lakši izbor u Admin panelu
+        const savedLocationsPresets = [
+            { name: "Kafe Oblomov", query: "Kafe Oblomov Kragujevac" },
+            { name: "Restoran Mustang", query: "Restoran Mustang Kragujevac" },
+            { name: "Trg Topolivaca (Kod topa)", query: "Trg Topolivaca Kragujevac" },
+            { name: "Restoran Vega", query: "Restoran Vega Kragujevac" },
+            { name: "Restoran Komitet", query: "Restoran Komitet Kragujevac" }
+        ];
+
+        const LOCATIONS_STORAGE_KEY = 'nasa_prica_locations_config';
+
+        let defaultState = {
+            adminPassword: "ljubav",
+            currentLevel: 0,
+            startTime: null,
+            elapsedSeconds: 0,
+            levelTimes: {},
+            homeMessage: {
+                title: "Dobrodošla u našu igru!",
+                badge: "Rođendanska avantura",
+                text: "Pred tobom je zanimljiv dan. Prati instrukcije I potrudi se da iskoristiš svoju inteligenciju 😂🤣😂🤣😂🤣😂🤣😂🤣. Put će te provesti kroz neke trenutke iz prošlostine i podsetiti na koliko lepih uspomena. Znam da je ovo tvoj dan ali moram da ti ukradem malo pažnje i vremena kako bi ovaj dan učinili zanimljivim. PA DA KRENEMO!!! Reši zadatke, prati tragove i otkrij gde te vodim!"
+            },
+            levels: [
+                {
+                    name: "Kafe Oblomov",
+                    nextLocationName: "Kafe Oblomov",
+                    googleQuery: "Kafe Oblomov Kragujevac",
+                    clue: `„Bravo, ljubavi! 🎉 Tačno si pogodila – Kafe Oblomov. ☕\n\nMesto gde je sve počelo, gde su se naši pogledi prvi put sreli na proslavi Srpske nove godine i gde smo uz kafu ispisali prve stranice naše priče.\nA sada, vreme je za sledeći korak. Idi do Kafe Oblomova, pronađi pismo koje te tamo čeka, saznaj šifru i nastavi dalje! ❤️”`,
+                    code: "NASAPRICA",
+                    cols: {
+                        A: { fields: ["Doček", "14. Januar", "Proslava", "Julijanski kalendar"], solution: "SRPSKA NOVA GODINA" },
+                        B: { fields: ["Usne", "Golicanje", "Džoker", "Zubi"], solution: "OSMEH" },
+                        C: { fields: ["Ime", "Crnogorka", "Mast", "Kneginja"], solution: "MILICA" },
+                        D: { fields: ["Krigla", "Kum", "Češka", "Pena"], solution: "PIVO" }
+                    },
+                    finalSolution: "OBLOMOV",
+                    opened: { A: [false,false,false,false], B: [false,false,false,false], C: [false,false,false,false], D: [false,false,false,false] },
+                    colSolved: { A: false, B: false, C: false, D: false },
+                    finalSolved: false
+                },
+                {
+                    name: "Restoran Mustang",
+                    nextLocationName: "Restoran Mustang",
+                    googleQuery: "Restoran Mustang Kragujevac",
+                    clue: `Ne sećam se da sam više u životu drhteo  voleo i strepio u istom trenutku nego one veceri kada si rekla prvo veliko DA Nismo bili svesni kakvi su putevi pred nama i sta nam budućnost nosi ali smo bili spremni da tim putevima koračamo zajeno ruku pod ruku. Toga dana si bila moj izbor , izbor koji biram i danas. \nRestoran Mustang je tvoja sledeća Lokacija!!! \nSedi i poruči kaficu. ☕️😊`,
+                    code: "PRVISUSRET",
+                    cols: {
+                        A: { fields: ["Prsten", "Pitanje", "Klavir", "Asocijacija"], solution: "VERIDBA" },
+                        B: { fields: ["Dragan", "Crni lepotan", "Griva", "Rep"], solution: "KONJ" },
+                        C: { fields: ["Trka", "Tribine", "Konji", "Džokej"], solution: "HIPODROM" },
+                        D: { fields: ["Zov", "Prašuma", "Vepar", "Mačka"], solution: "DIVJINA" }
+                    },
+                    finalSolution: "MUSTANG",
+                    opened: { A: [false,false,false,false], B: [false,false,false,false], C: [false,false,false,false], D: [false,false,false,false] },
+                    colSolved: { A: false, B: false, C: false, D: false },
+                    finalSolved: false
+                },
+                {
+                    name: "Top na Trgu Topolivaca",
+                    nextLocationName: "Trg Topolivaca (Kod topa)",
+                    googleQuery: "Trg Topolivaca Kragujevac",
+                    clue: `Toga dana si rekla najvažnije DA i  upustila se u nepoznate pustolovine života. Bio sam neopisivo srećan upijajući svaki tvoj osmeh , pogled , dodir. Bio sam siguran da nas čekaju velike stvari, najveće. Toga dana je i zvanično počeelo putovanje kojem se na prvoj stanici pridruyio dimi , verovatno je negde zaluao 😂🤣😂🤣😂🤣 a na sledećoj ika koja je došla da malo zavede red. Svakom stanicm sam bio sve srećniji a potajno i uplašeniji. Nestrpljivo ocekojem nova pristajanja i novee avanture. Što nas dovodi do tvog sledećeg zadatka. Kreni do trga Topolivaca sledeće pismo je u topu koji smo grlili pozirajući za jednu od mojih omiljenih fotografija.`,
+                    code: "ZAUVEK",
+                    cols: {
+                        A: { fields: ["Akustika", "Boja", "Brzina", "Ton"], solution: "ZVUK" },
+                        B: { fields: ["Ženska", "Drvena", "Očinska", "Voštana"], solution: "FIGURA" },
+                        C: { fields: ["Topovski", "Moždani", "Srčani", "Državni"], solution: "UDAR" },
+                        D: { fields: ["Tabla", "Kralj", "Konj", "Kraljica"], solution: "ŠAH" }
+                    },
+                    finalSolution: "TOP",
+                    opened: { A: [false,false,false,false], B: [false,false,false,false], C: [false,false,false,false], D: [false,false,false,false] },
+                    colSolved: { A: false, B: false, C: false, D: false },
+                    finalSolved: false
+                },
+                {
+                    name: "Restoran Vega",
+                    nextLocationName: "Restoran Vega",
+                    googleQuery: "Restoran Vega Kragujevac",
+                    clue: `Mesto na kome uživamo u malim lepim trenutcima sa porodicom i prijateljima, mesto na kome smo ispili toliko kafica , pojeli toliko kaprićoza , piškili toliko puta, a neki bogami i kakili 😂🤣😂🤣😂🤣 . Uputi se U restoran vegu i poruči jedan somesby od kruške. 😂`,
+                    code: "USPOMENE",
+                    cols: {
+                        A: { fields: ["Poslovni Ručak", "Studentski", "Kantina", "Konobar"], solution: "RESTORAN" },
+                        B: { fields: ["Crvena", "Petokraka", "Damica", "Davidova"], solution: "ZVEZDA" },
+                        C: { fields: ["Umazana majca", "Dimi", "Kapricoza", "Kepač"], solution: "PIZZA" },
+                        D: { fields: ["Ekspreso", "Turska", "Brazil", "Šoljica"], solution: "KAFA" }
+                    },
+                    finalSolution: "VEGA",
+                    opened: { A: [false,false,false,false], B: [false,false,false,false], C: [false,false,false,false], D: [false,false,false,false] },
+                    colSolved: { A: false, B: false, C: false, D: false },
+                    finalSolved: false
+                }
+            ],
+            finalLetter: {
+                location: "Restoran Komitet",
+                googleQuery: "Restoran Komitet Kragujevac",
+                text: `Za tebe, ljubavi ❤️\nStigla si do poslednjeg pisma, ali najlepši deo ove male avanture tek te čeka.\n\nDok si prolazila kroz naša mesta i uspomene, želeo sam da se setiš svega što smo zajedno proživeli. Naših početaka, važnih odluka, ljudi koji su bili uz nas i svih onih običnih trenutaka koji su vremenom postali deo naše priče.\n\nDanas je tvoj dan. Želeo sam da ti poklonim nešto malo drugačije, da te iznenadim i da ti pokažem koliko mi značiš.\n\nA sada je vreme da ostaviš igru iza sebe i krenoš ka poslednjem iznenađenju.\n\nRestoran Komitet. ❤️\n\nNadam se da si se prikladno obukla  😂 😂 😂 😂`
+            }
+        };
+
+        // Pomoćne funkcije za trajno čuvanje lokacija
+        function savePersistentLocations(state) {
+            const locConfig = {
+                levels: state.levels.map(l => ({
+                    nextLocationName: l.nextLocationName,
+                    googleQuery: l.googleQuery
+                })),
+                finalLetter: {
+                    location: state.finalLetter.location,
+                    googleQuery: state.finalLetter.googleQuery
+                }
+            };
+            safeSetLocal(LOCATIONS_STORAGE_KEY, JSON.stringify(locConfig));
+        }
+
+        function applyPersistentLocations(state) {
+            try {
+                const raw = safeGetLocal(LOCATIONS_STORAGE_KEY);
+                if (!raw) return state;
+                const storedLocs = JSON.parse(raw);
+                if (storedLocs.levels && Array.isArray(storedLocs.levels)) {
+                    storedLocs.levels.forEach((loc, idx) => {
+                        if (state.levels[idx]) {
+                            state.levels[idx].nextLocationName = loc.nextLocationName;
+                            state.levels[idx].googleQuery = loc.googleQuery;
+                        }
+                    });
+                }
+                if (storedLocs.finalLetter) {
+                    state.finalLetter.location = storedLocs.finalLetter.location;
+                    state.finalLetter.googleQuery = storedLocs.finalLetter.googleQuery;
+                }
+            } catch (e) {}
+            return state;
+        }
+
+        let isSessionActive = safeGetSession('nasa_prica_session_active');
+        let savedState = null;
+        try {
+            const rawState = safeGetLocal('nasa_prica_state');
+            if (rawState) savedState = JSON.parse(rawState);
+        } catch (e) {}
+
+        // Uvek prvo učitaj lokalno sačuvano stanje (ili defaultState), ali NE pregazi Firebase pri otvaranju!
+        let gameState = savedState ? savedState : JSON.parse(JSON.stringify(defaultState));
+        if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
+        gameState = applyPersistentLocations(gameState);
+
+        if (!isSessionActive) {
+            safeSetSession('nasa_prica_session_active', 'true');
+            safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
+        }
+
+        let isAdminOpen = safeGetSession('nasa_prica_admin_open') === 'true';
+        let currentAdminTab = 'live';
+        let bc = null;
+        try {
+            if (typeof BroadcastChannel !== 'undefined') {
+                bc = new BroadcastChannel('nasa_prica_channel');
+            }
+        } catch (e) {}
+
+        function saveState() {
+            savePersistentLocations(gameState);
+            safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
+            if (bc) {
+                try { bc.postMessage(gameState); } catch (e) {}
+            }
+            if (useFirebase && dbRef) {
+                dbRef.set(gameState);
+            }
+        }
+
+        if (useFirebase && dbRef) {
+            dbRef.on('value', (snapshot) => {
+                const cloudState = snapshot.val();
+                if (cloudState) {
+                    let currentLvl = gameState.currentLevel;
+                    let currentTimes = gameState.levelTimes;
+                    let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
+                    
+                    gameState = cloudState;
+                    if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
+                    savePersistentLocations(gameState);
+                    
+                    if (isSessionActive && currentOpened) {
+                        gameState.currentLevel = currentLvl;
+                        gameState.levelTimes = currentTimes;
+                        gameState.levels.forEach((lvl, idx) => {
+                            if (currentOpened[idx]) {
+                                lvl.opened = currentOpened[idx].opened;
+                                lvl.colSolved = currentOpened[idx].colSolved;
+                                lvl.finalSolved = currentOpened[idx].finalSolved;
+                            }
+                        });
+                    }
+
+                    safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
+                    
+                    if (isAdminOpen) {
+                        openAdminPanel();
+                    } else {
+                        render();
+                    }
+                } else {
+                    // Tek ako je Firebase baza potpuno prazna, upiši defaultState
+                    dbRef.set(gameState);
+                }
+            });
+        }
+
+        if (bc) {
+            bc.onmessage = (event) => {
+                let currentLvl = gameState.currentLevel;
+                let currentTimes = gameState.levelTimes;
+                let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
+                
+                gameState = event.data;
+                if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
+                if (isSessionActive && currentOpened) {
+                    gameState.currentLevel = currentLvl;
+                    gameState.levelTimes = currentTimes;
+                    gameState.levels.forEach((lvl, idx) => {
+                        if (currentOpened[idx]) {
+                            lvl.opened = currentOpened[idx].opened;
+                            lvl.colSolved = currentOpened[idx].colSolved;
+                            lvl.finalSolved = currentOpened[idx].finalSolved;
+                        }
+                    });
+                }
+                safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
+                if (isAdminOpen) {
+                    openAdminPanel();
+                } else {
+                    render();
+                }
+            };
+        }
+
+        function startGlobalTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (gameState.currentLevel >= 1 && gameState.currentLevel < 6) {
+                    gameState.elapsedSeconds = (gameState.elapsedSeconds || 0) + 1;
+                    const timerElem = document.getElementById('globalTimerDisplay');
+                    if (timerElem) {
+                        timerElem.innerText = formatTime(gameState.elapsedSeconds);
+                    }
+                }
+            }, 1000);
+        }
+
+        function formatTime(totalSecs) {
+            const mins = Math.floor(totalSecs / 60);
+            const secs = totalSecs % 60;
+            return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+        }
+
+        function render() {
+            isAdminOpen = false;
+            safeSetSession('nasa_prica_admin_open', 'false');
+            const container = document.getElementById('appContainer');
+            container.innerHTML = '';
+
+            if (gameState.currentLevel >= 1 && gameState.currentLevel < 6) {
+                startGlobalTimer();
+            } else {
+                if (timerInterval) clearInterval(timerInterval);
+            }
+
+            if (gameState.currentLevel === 0) {
+                container.innerHTML = `
+                    <div class="bg-slate-900/80 backdrop-blur-md border border-blue-500/30 p-6 rounded-2xl shadow-2xl text-center">
+                        <span class="bg-blue-600/30 text-blue-300 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">${gameState.homeMessage.badge}</span>
+                        <h2 class="text-2xl font-bold mt-4 mb-2 text-yellow-300">${gameState.homeMessage.title}</h2>
+                        <p class="text-slate-300 text-sm mb-6 leading-relaxed whitespace-pre-line">${gameState.homeMessage.text}</p>
+                        <button onclick="startJourney()" class="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition transform active:scale-95">Započni avanturu ✨</button>
+                    </div>
+                `;
+            } else if (gameState.currentLevel >= 1 && gameState.currentLevel <= 4) {
+                renderQuizScreen(container, gameState.currentLevel - 1);
+            } else if (gameState.currentLevel === 5) {
+                renderFinalScreen(container);
+            } else if (gameState.currentLevel === 6) {
+                renderCommitteScreen(container);
+            }
+        }
+
+        function startJourney() {
+            gameState.currentLevel = 1;
+            gameState.startTime = new Date().toISOString();
+            gameState.elapsedSeconds = 0;
+            gameState.levelTimes = gameState.levelTimes || {};
+            gameState.levelTimes[1] = { start: new Date().toLocaleTimeString(), solved: null };
+            saveState();
+            render();
+        }
+
+        function renderQuizScreen(container, levelIdx) {
+            const lvl = gameState.levels[levelIdx];
+            
+            container.innerHTML = `
+                <div class="space-y-4">
+                    <!-- Sat i šaljiva slika Tik-Tak -->
+                    <div class="bg-slate-900/90 border border-yellow-500/50 p-3 rounded-xl flex items-center justify-between shadow-lg">
+                        <div class="flex items-center gap-3">
+                            <div class="relative w-12 h-12 rounded-full overflow-hidden border-2 border-yellow-400 shadow-md flex-shrink-0 bg-black">
+                                <img src="https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=150" alt="Tik-Tak" class="w-full h-full object-cover animate-pulse">
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-yellow-300 font-bold uppercase tracking-wider">Tik-Tak vreme ⏰</div>
+                                <div id="globalTimerDisplay" class="text-lg font-mono font-bold text-white">${formatTime(gameState.elapsedSeconds || 0)}</div>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs bg-blue-600/40 text-blue-200 px-2.5 py-1 rounded-full font-semibold">Zadatak ${levelIdx + 1} / 4</span>
+                        </div>
+                    </div>
+
+                    <div class="text-center bg-black/20 p-2 rounded-xl border border-white/10">
+                        <h3 class="text-base font-bold text-yellow-300">Asocijacija</h3>
+                    </div>
+
+                    <!-- Gornji red: Kolona A i Kolona B -->
+                    <div class="grid grid-cols-2 gap-3">
+                        ${renderColumn('A', lvl.cols.A, lvl.opened.A, lvl.colSolved.A, levelIdx)}
+                        ${renderColumn('B', lvl.cols.B, lvl.opened.B, lvl.colSolved.B, levelIdx)}
+                    </div>
+
+                    <!-- Sredina: Konačno rešenje -->
+                    <div class="bg-slate-900/80 p-4 rounded-xl border ${lvl.finalSolved ? 'border-green-500 bg-green-950/30' : 'border-blue-500/40'} shadow-lg">
+                        <label class="block text-xs font-bold uppercase mb-1 text-yellow-300 text-center">Konačno rešenje</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="finalInput" placeholder="Unesi konačno rešenje..." value="${lvl.finalSolved ? lvl.finalSolution : ''}" ${lvl.finalSolved ? 'disabled' : ''} class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white uppercase focus:outline-none focus:border-yellow-400">
+                            <button id="finalCheckBtn" onclick="checkFinal(${levelIdx})" ${lvl.finalSolved ? 'disabled' : ''} class="${lvl.finalSolved ? 'bg-green-600 text-white' : 'bg-yellow-500 hover:bg-yellow-400 text-slate-950'} font-bold px-4 py-2 rounded-lg text-sm shadow transition">Proveri</button>
+                        </div>
+                        <div id="finalMsg" class="text-center text-xs mt-1 font-semibold h-4"></div>
+                    </div>
+
+                    <!-- Donji red: Kolona C i Kolona D -->
+                    <div class="grid grid-cols-2 gap-3">
+                        ${renderColumn('C', lvl.cols.C, lvl.opened.C, lvl.colSolved.C, levelIdx)}
+                        ${renderColumn('D', lvl.cols.D, lvl.opened.D, lvl.colSolved.D, levelIdx)}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderColumn(colKey, colData, openedArr, isSolved, levelIdx) {
+            let bgColor = isSolved ? 'bg-green-900/40 border-green-500' : 'bg-slate-900/80 border-blue-500/30';
+            let btnColor = isSolved ? 'bg-green-600 text-white' : 'bg-green-600 hover:bg-green-500 text-white';
+            
+            return `
+                <div class="${bgColor} border p-3 rounded-xl shadow-md flex flex-col justify-between">
+                    <div>
+                        <div class="font-bold text-sm mb-2 text-center text-blue-300">Kolona ${colKey}</div>
+                        <div class="space-y-1.5 mb-3">
+                            ${colData.fields.map((field, idx) => `
+                                <button onclick="openField(${levelIdx}, '${colKey}', ${idx})" class="w-full text-xs py-1.5 px-2 rounded font-medium transition ${openedArr[idx] ? 'bg-blue-600 text-white' : 'bg-red-600 hover:bg-red-500 text-white'}">
+                                    ${openedArr[idx] ? field : colKey + (idx + 1)}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div>
+                        <input type="text" id="input_${colKey}_${levelIdx}" placeholder="Rešenje ${colKey}" value="${isSolved ? colData.solution : ''}" ${isSolved ? 'disabled' : ''} class="w-full bg-slate-800 border border-slate-700 rounded text-xs px-2 py-1.5 text-white uppercase mb-1.5 focus:outline-none">
+                        <button id="btn_${colKey}_${levelIdx}" onclick="checkColumn(${levelIdx}, '${colKey}')" ${isSolved ? 'disabled' : ''} class="w-full py-1 ${btnColor} rounded text-xs font-bold transition">Proveri</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function openField(levelIdx, colKey, idx) {
+            gameState.levels[levelIdx].opened[colKey][idx] = true;
+            saveState();
+            render();
+        }
+
+        function sanitize(str) {
+            return str.trim().toUpperCase()
+                .replace(/Č/g, 'C').replace(/Ć/g, 'C')
+                .replace(/Š/g, 'S').replace(/Đ/g, 'D')
+                .replace(/Ž/g, 'Z');
+        }
+
+        function checkColumn(levelIdx, colKey) {
+            const lvl = gameState.levels[levelIdx];
+            const inputElem = document.getElementById(`input_${colKey}_${levelIdx}`);
+            const inputVal = inputElem.value;
+            const btnElem = document.getElementById(`btn_${colKey}_${levelIdx}`);
+            
+            if (sanitize(inputVal) === sanitize(lvl.cols[colKey].solution)) {
+                lvl.colSolved[colKey] = true;
+                lvl.opened[colKey] = [true, true, true, true];
+                btnElem.className = "w-full py-1 bg-green-600 text-white rounded text-xs font-bold transition";
+                saveState();
+                render();
+            } else {
+                inputElem.classList.add('error-flash');
+                inputElem.value = "";
+                setTimeout(() => {
+                    inputElem.classList.remove('error-flash');
+                }, 900);
+            }
+        }
+
+        function checkFinal(levelIdx) {
+            const lvl = gameState.levels[levelIdx];
+            const finalInput = document.getElementById('finalInput');
+            const inputVal = finalInput.value;
+            const msgElem = document.getElementById('finalMsg');
+            const finalBtn = document.getElementById('finalCheckBtn');
+
+            if (sanitize(inputVal) === sanitize(lvl.finalSolution)) {
+                lvl.finalSolved = true;
+                finalBtn.className = "bg-green-600 text-white font-bold px-4 py-2 rounded-lg text-sm shadow transition";
+                
+                gameState.levelTimes = gameState.levelTimes || {};
+                if (!gameState.levelTimes[levelIdx + 1]) gameState.levelTimes[levelIdx + 1] = {};
+                gameState.levelTimes[levelIdx + 1].solved = new Date().toLocaleTimeString();
+
+                saveState();
+                
+                const container = document.getElementById('appContainer');
+                container.innerHTML = `
+                    <div class="bg-green-950/90 border border-green-500 p-6 rounded-2xl shadow-2xl text-center space-y-4">
+                        <span class="text-3xl">🎉</span>
+                        <h3 class="text-xl font-bold text-green-300">Tačno konačno rešenje!</h3>
+                        <p class="text-sm text-slate-200 whitespace-pre-line leading-relaxed">${lvl.clue}</p>
+                        
+                        <div class="bg-slate-900/90 p-4 rounded-xl border border-green-500/30">
+                            <div class="text-xs text-slate-400 uppercase font-bold mb-1">Sledeća lokacija:</div>
+                            <div class="text-lg font-bold text-yellow-300 mb-3">${lvl.nextLocationName}</div>
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(lvl.googleQuery)}&travelmode=walking" target="_blank" class="inline-block w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl text-sm shadow transition">
+                                📍 Pokreni navigaciju na Google mapama
+                            </a>
+                        </div>
+
+                        <button onclick="goToCodeScreen(${levelIdx})" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-3 px-6 rounded-xl shadow transition">Unesi šifru iz pisma 🔑</button>
+                    </div>
+                `;
+            } else {
+                finalInput.classList.add('error-flash');
+                msgElem.innerText = "Pokušaj ponovo";
+                msgElem.className = "text-center text-xs mt-1 font-semibold text-red-400";
+                setTimeout(() => {
+                    finalInput.classList.remove('error-flash');
+                    msgElem.innerText = "";
+                    finalInput.value = "";
+                }, 900);
+            }
+        }
+
+        function goToCodeScreen(levelIdx) {
+            gameState.currentLevel = 5;
+            gameState.pendingLevelIdx = levelIdx;
+            saveState();
+            render();
+        }
+
+        function renderFinalScreen(container) {
+            const levelIdx = gameState.pendingLevelIdx || 0;
+            const lvl = gameState.levels[levelIdx];
+
+            container.innerHTML = `
+                <div class="bg-slate-900/90 border border-blue-500/40 p-6 rounded-2xl shadow-2xl text-center space-y-4">
+                    <span class="text-3xl">🔑</span>
+                    <h3 class="text-xl font-bold text-yellow-300">Unos šifre sa lokacije</h3>
+                    <p class="text-xs text-slate-300">Pronašla si pismo na lokaciji <span class="text-white font-bold">${lvl.nextLocationName}</span>. Unesi šifru iz pisma da otključaš sledeći nivo:</p>
+                    
+                    <input type="text" id="secretCodeInput" placeholder="Unesi šifru..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2.5 text-center text-white uppercase font-bold tracking-widest focus:outline-none focus:border-yellow-400">
+                    <button onclick="verifySecretCode(${levelIdx})" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-6 rounded-xl shadow transition">Potvrdi šifru</button>
+                    <div id="codeMsg" class="text-xs font-semibold h-4"></div>
+                </div>
+            `;
+        }
+
+        function verifySecretCode(levelIdx) {
+            const codeInput = document.getElementById('secretCodeInput');
+            const codeMsg = document.getElementById('codeMsg');
+            const lvl = gameState.levels[levelIdx];
+
+            if (sanitize(codeInput.value) === sanitize(lvl.code)) {
+                if (levelIdx < 3) {
+                    const nextIdx = levelIdx + 1;
+                    gameState.currentLevel = nextIdx + 1;
+                    
+                    gameState.levelTimes = gameState.levelTimes || {};
+                    gameState.levelTimes[nextIdx + 1] = { start: new Date().toLocaleTimeString(), solved: null };
+
+                    gameState.levels[nextIdx].finalSolved = false;
+                    gameState.levels[nextIdx].colSolved = { A: false, B: false, C: false, D: false };
+                    gameState.levels[nextIdx].opened = {
+                        A: [false,false,false,false],
+                        B: [false,false,false,false],
+                        C: [false,false,false,false],
+                        D: [false,false,false,false]
+                    };
+                } else {
+                    gameState.currentLevel = 6; // Finale
+                }
+                saveState();
+                render();
+            } else {
+                codeInput.classList.add('error-flash');
+                codeMsg.innerText = "Pokušaj ponovo";
+                codeMsg.className = "text-xs font-semibold text-red-400";
+                setTimeout(() => {
+                    codeInput.classList.remove('error-flash');
+                    codeMsg.innerText = "";
+                    codeInput.value = "";
+                }, 900);
+            }
+        }
+
+        function renderCommitteScreen(container) {
+            const letter = gameState.finalLetter;
+            container.innerHTML = `
+                <div class="bg-slate-900/95 border border-yellow-500 p-6 rounded-2xl shadow-2xl space-y-4 text-left">
+                    <div class="text-center">
+                        <span class="text-3xl">💌</span>
+                        <h3 class="text-xl font-bold text-yellow-300 mt-1">Završno pismo</h3>
+                    </div>
+                    <div class="bg-slate-800/80 p-4 rounded-xl border border-slate-700 text-sm text-slate-200 whitespace-pre-line leading-relaxed">
+                        ${letter.text}
+                    </div>
+                    <div class="text-center pt-2 text-xs text-yellow-300 font-semibold bg-slate-900 p-3 rounded-xl border border-slate-700">
+                        ⏱️ Ukupno vreme rešavanja avanture: <span class="text-white font-bold text-sm">${formatTime(gameState.elapsedSeconds || 0)}</span>
+                    </div>
+                    <div class="text-center pt-2">
+                        <a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(letter.googleQuery)}&travelmode=walking" target="_blank" class="inline-block w-full bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-slate-950 font-bold py-3 px-4 rounded-xl shadow transition">
+                            📍 Pokreni navigaciju do: ${letter.location}
+                        </a>
+                    </div>
+                </div>
+            `;
+        }
+
+        function openAdminModal() {
+            document.getElementById('adminLoginModal').classList.remove('hidden');
+        }
+
+        function closeAdminModal() {
+            document.getElementById('adminLoginModal').classList.add('hidden');
+            document.getElementById('adminPasswordInput').value = '';
+        }
+
+        function checkAdminPassword() {
+            const pass = document.getElementById('adminPasswordInput').value;
+            const currentPass = (gameState.adminPassword || 'ljubav').trim().toLowerCase();
+            if (pass.trim().toLowerCase() === currentPass) {
+                closeAdminModal();
+                openAdminPanel();
+            } else {
+                alert('Pogrešna šifra!');
+            }
+        }
+
+        function setAdminTab(tab) {
+            currentAdminTab = tab;
+            openAdminPanel();
+        }
+
+        function buildLocationOptions(currentName) {
+            let options = savedLocationsPresets.map(loc => {
+                const selected = loc.name === currentName ? 'selected' : '';
+                return `<option value="${loc.name}|${loc.query}" ${selected}>${loc.name}</option>`;
+            }).join('');
+            const isCustom = !savedLocationsPresets.some(loc => loc.name === currentName);
+            options += `<option value="custom" ${isCustom ? 'selected' : ''}>+ Druga / prilagođena lokacija...</option>`;
+            return options;
+        }
+
+        function applyPresetLocation(selectElem, nameInputId, queryInputId) {
+            if (selectElem.value === 'custom') return;
+            const [name, query] = selectElem.value.split('|');
+            document.getElementById(nameInputId).value = name;
+            document.getElementById(queryInputId).value = query;
+        }
+
+        function openAdminPanel() {
+            isAdminOpen = true;
+            safeSetSession('nasa_prica_admin_open', 'true');
+            const container = document.getElementById('appContainer');
+            let tabContent = '';
+            
+            if (currentAdminTab === 'live') {
+                let timesHtml = '';
+                let times = gameState.levelTimes || {};
+                for (let i = 1; i <= 4; i++) {
+                    let t = times[i];
+                    timesHtml += `
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 flex justify-between items-center text-xs">
+                            <div>
+                                <span class="font-bold text-yellow-300">Nivo ${i} (${gameState.levels[i-1].nextLocationName})</span>
+                                <div class="text-[10px] text-slate-400">Početak: ${t && t.start ? t.start : 'Nije počela'}</div>
+                            </div>
+                            <div class="text-right">
+                                <span class="px-2 py-1 rounded text-[10px] font-bold ${t && t.solved ? 'bg-green-600 text-white' : 'bg-slate-800 text-slate-400'}">
+                                    ${t && t.solved ? 'Rešeno u ' + t.solved : 'U toku...'}
+                                </span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                tabContent = `
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center">
+                            <h4 class="text-xs font-bold text-yellow-300 uppercase">📊 Praćenje uživo i vreme</h4>
+                            <button onclick="refreshAdminLive()" class="bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold px-2.5 py-1 rounded shadow transition">Osveži</button>
+                        </div>
+                        <div class="bg-slate-900 p-3 rounded-xl border border-slate-700 space-y-1">
+                            <div class="text-xs text-blue-300 font-bold">Trenutno proteklo vreme igre:</div>
+                            <div class="text-lg font-mono font-bold text-yellow-300">${formatTime(gameState.elapsedSeconds || 0)}</div>
+                        </div>
+                        <div class="bg-slate-900 p-3 rounded-xl border border-slate-700 space-y-1">
+                            <div class="text-xs text-blue-300 font-bold">Trenutni status na telefonu:</div>
+                            <div class="text-sm font-semibold text-white">
+                                ${gameState.currentLevel === 0 ? 'Početni ekran (Nije još startovala)' : gameState.currentLevel <= 4 ? 'Rešava Nivo ' + gameState.currentLevel + ': ' + gameState.levels[gameState.currentLevel-1].nextLocationName : gameState.currentLevel === 5 ? 'Unosi šifru sa pisma' : 'Završila igru (' + gameState.finalLetter.location + ')'}
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <h5 class="text-[11px] font-bold text-slate-300 uppercase">Prolazna vremena po nivoima:</h5>
+                            ${timesHtml}
+                        </div>
+                    </div>
+                `;
+            } else if (currentAdminTab === 'home') {
+                tabContent = `
+                    <div class="space-y-2">
+                        <h4 class="text-xs font-bold text-yellow-300 uppercase">Uredi početnu poruku</h4>
+                        <label class="text-[10px] text-slate-400">Naslov</label>
+                        <input type="text" id="adminHomeTitle" value="${gameState.homeMessage.title}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        <label class="text-[10px] text-slate-400">Badge / Oznaka</label>
+                        <input type="text" id="adminHomeBadge" value="${gameState.homeMessage.badge}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        <label class="text-[10px] text-slate-400">Tekst poruke</label>
+                        <textarea id="adminHomeText" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white h-24">${gameState.homeMessage.text}</textarea>
+                        <button onclick="saveHomeSettings()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded text-xs font-bold mt-2">Sačuvaj početnu poruku</button>
+                    </div>
+                `;
+            } else if (currentAdminTab === 'final') {
+                tabContent = `
+                    <div class="space-y-2">
+                        <h4 class="text-xs font-bold text-yellow-300 uppercase">Završno pismo (Finale)</h4>
+                        <label class="text-[10px] text-slate-400">Izaberi lokaciju sa liste</label>
+                        <select onchange="applyPresetLocation(this, 'adminFinalLoc', 'adminFinalQuery')" class="w-full bg-slate-900 border border-blue-500/50 rounded px-2 py-1.5 text-xs text-white mb-1">
+                            ${buildLocationOptions(gameState.finalLetter.location)}
+                        </select>
+                        <label class="text-[10px] text-slate-400">Naziv lokacije</label>
+                        <input type="text" id="adminFinalLoc" value="${gameState.finalLetter.location}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        <label class="text-[10px] text-slate-400">Google pretraga / GPS koordinate</label>
+                        <input type="text" id="adminFinalQuery" value="${gameState.finalLetter.googleQuery}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        <label class="text-[10px] text-slate-400">Tekst završnog pisma</label>
+                        <textarea id="adminFinalText" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white h-32">${gameState.finalLetter.text}</textarea>
+                        <button onclick="saveFinalSettings()" class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded text-xs font-bold mt-2">Sačuvaj završno pismo i lokaciju</button>
+                    </div>
+                `;
+            } else if (currentAdminTab === 'password') {
+                tabContent = `
+                    <div class="space-y-2.5">
+                        <h4 class="text-xs font-bold text-yellow-300 uppercase">🔐 Promena administratorske šifre</h4>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Trenutna šifra</label>
+                            <input type="password" id="adminOldPass" placeholder="Unesi trenutnu šifru..." class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Nova šifra</label>
+                            <input type="password" id="adminNewPass" placeholder="Unesi novu šifru..." class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Potvrdi novu šifru</label>
+                            <input type="password" id="adminConfirmPass" placeholder="Ponovi novu šifru..." class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-xs text-white">
+                        </div>
+                        <button onclick="saveAdminPassword()" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 rounded text-xs font-bold mt-2 transition">Sačuvaj novu šifru</button>
+                    </div>
+                `;
+            } else {
+                let lvlIdx = parseInt(currentAdminTab);
+                let lvl = gameState.levels[lvlIdx];
+                let colsHtml = '';
+                ['A', 'B', 'C', 'D'].forEach(colKey => {
+                    let col = lvl.cols[colKey];
+                    colsHtml += `
+                        <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 space-y-1.5">
+                            <div class="text-[11px] font-bold text-yellow-300">Kolona ${colKey}</div>
+                            <div class="grid grid-cols-2 gap-1.5">
+                                <input type="text" id="lvl_${lvlIdx}_${colKey}_f0" value="${col.fields[0]}" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white">
+                                <input type="text" id="lvl_${lvlIdx}_${colKey}_f1" value="${col.fields[1]}" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white">
+                                <input type="text" id="lvl_${lvlIdx}_${colKey}_f2" value="${col.fields[2]}" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white">
+                                <input type="text" id="lvl_${lvlIdx}_${colKey}_f3" value="${col.fields[3]}" class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white">
+                            </div>
+                            <div>
+                                <label class="text-[10px] text-slate-400">Rešenje kolone ${colKey}</label>
+                                <input type="text" id="lvl_${lvlIdx}_${colKey}_sol" value="${col.solution}" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1 text-[11px] text-white uppercase font-bold">
+                            </div>
+                        </div>
+                    `;
+                });
+
+                tabContent = `
+                    <div class="space-y-3">
+                        <h4 class="text-xs font-bold text-yellow-300 uppercase">Uredi Nivo ${lvlIdx + 1}: ${lvl.nextLocationName}</h4>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Izaberi lokaciju sa liste</label>
+                            <select onchange="applyPresetLocation(this, 'adminLvlName_${lvlIdx}', 'adminLvlQuery_${lvlIdx}')" class="w-full bg-slate-900 border border-blue-500/50 rounded px-2 py-1.5 text-xs text-white mb-1">
+                                ${buildLocationOptions(lvl.nextLocationName)}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Naziv sledeće lokacije</label>
+                            <input type="text" id="adminLvlName_${lvlIdx}" value="${lvl.nextLocationName}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Google Maps query / GPS koordinate</label>
+                            <input type="text" id="adminLvlQuery_${lvlIdx}" value="${lvl.googleQuery}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Poruka / Trag nakon rešenja</label>
+                            <textarea id="adminLvlClue_${lvlIdx}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white h-24">${lvl.clue}</textarea>
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Šifra iz pisma</label>
+                            <input type="text" id="adminLvlCode_${lvlIdx}" value="${lvl.code}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white uppercase font-bold">
+                        </div>
+                        <div>
+                            <label class="text-[10px] text-slate-400">Konačno rešenje nivoa</label>
+                            <input type="text" id="adminLvlFinal_${lvlIdx}" value="${lvl.finalSolution}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-white uppercase font-bold">
+                        </div>
+                        <div class="border-t border-slate-700 pt-2 space-y-2">
+                            <h5 class="text-[11px] font-bold text-blue-300 uppercase">Reči u kolonama i rešenja</h5>
+                            ${colsHtml}
+                        </div>
+                        <button onclick="saveLevelSettings(${lvlIdx})" class="w-full py-2 bg-blue-600 hover:bg-blue-500 rounded text-xs font-bold mt-2">Sačuvaj nivo ${lvlIdx + 1} i lokaciju</button>
+                    </div>
+                `;
+            }
+
+            container.innerHTML = `
+                <div class="bg-slate-900 border border-blue-500/50 p-4 rounded-2xl shadow-2xl space-y-3 text-left max-h-[85vh] overflow-y-auto">
+                    <div class="flex justify-between items-center border-b border-slate-700 pb-2">
+                        <h3 class="text-sm font-bold text-yellow-300">Admin Panel</h3>
+                        <button onclick="closeAdminAndRender()" class="bg-slate-700 hover:bg-slate-600 text-xs px-2.5 py-1 rounded">Zatvori</button>
+                    </div>
+
+                    <!-- Tabovi -->
+                    <div class="flex gap-1 overflow-x-auto pb-1 text-xs">
+                        <button onclick="setAdminTab('live')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='live'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">📊 Uživo</button>
+                        <button onclick="setAdminTab('home')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='home'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Početna</button>
+                        <button onclick="setAdminTab('0')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='0'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Nivo 1</button>
+                        <button onclick="setAdminTab('1')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='1'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Nivo 2</button>
+                        <button onclick="setAdminTab('2')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='2'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Nivo 3</button>
+                        <button onclick="setAdminTab('3')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='3'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Nivo 4</button>
+                        <button onclick="setAdminTab('final')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='final'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">Finale</button>
+                        <button onclick="setAdminTab('password')" class="px-2.5 py-1 rounded whitespace-nowrap font-semibold ${currentAdminTab==='password'?'bg-blue-600 text-white':'bg-slate-800 text-slate-300'}">🔐 Šifra</button>
+                    </div>
+
+                    <div class="bg-slate-800/80 p-3 rounded-xl border border-slate-700">
+                        ${tabContent}
+                    </div>
+
+                    <div class="border-t border-slate-700 pt-3">
+                        <button onclick="resetGame()" class="w-full py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition">Resetuj celu igru</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function closeAdminAndRender() {
+            isAdminOpen = false;
+            safeSetSession('nasa_prica_admin_open', 'false');
+            render();
+        }
+
+        function refreshAdminLive() {
+            if (useFirebase && dbRef) {
+                dbRef.once('value').then((snapshot) => {
+                    const cloudState = snapshot.val();
+                    if (cloudState) {
+                        let currentLvl = gameState.currentLevel;
+                        let currentTimes = gameState.levelTimes;
+                        let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
+                        
+                        gameState = cloudState;
+                        if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
+                        
+                        if (isSessionActive && currentOpened) {
+                            gameState.currentLevel = currentLvl;
+                            gameState.levelTimes = currentTimes;
+                            gameState.levels.forEach((lvl, idx) => {
+                                if (currentOpened[idx]) {
+                                    lvl.opened = currentOpened[idx].opened;
+                                    lvl.colSolved = currentOpened[idx].colSolved;
+                                    lvl.finalSolved = currentOpened[idx].finalSolved;
+                                }
+                            });
+                        }
+                        openAdminPanel();
+                    }
+                });
+            } else {
+                openAdminPanel();
+            }
+        }
+
+        function saveAdminPassword() {
+            const oldPass = document.getElementById('adminOldPass').value.trim().toLowerCase();
+            const newPass = document.getElementById('adminNewPass').value.trim();
+            const confirmPass = document.getElementById('adminConfirmPass').value.trim();
+            const currentPass = (gameState.adminPassword || 'ljubav').trim().toLowerCase();
+
+            if (oldPass !== currentPass) {
+                alert('Trenutna šifra nije tačna!');
+                return;
+            }
+            if (!newPass) {
+                alert('Nova šifra ne može biti prazna!');
+                return;
+            }
+            if (newPass.toLowerCase() !== confirmPass.toLowerCase()) {
+                alert('Nova šifra i potvrda se ne poklapaju!');
+                return;
+            }
+
+            gameState.adminPassword = newPass.toLowerCase();
+            saveState();
+            alert('Administratorska šifra je uspešno promenjena!');
+            openAdminPanel();
+        }
+
+        function saveHomeSettings() {
+            gameState.homeMessage.title = document.getElementById('adminHomeTitle').value;
+            gameState.homeMessage.badge = document.getElementById('adminHomeBadge').value;
+            gameState.homeMessage.text = document.getElementById('adminHomeText').value;
+            saveState();
+            alert('Početna poruka uspešno sačuvana i poslata u bazu!');
+        }
+
+        function saveFinalSettings() {
+            gameState.finalLetter.location = document.getElementById('adminFinalLoc').value;
+            gameState.finalLetter.googleQuery = document.getElementById('adminFinalQuery').value;
+            gameState.finalLetter.text = document.getElementById('adminFinalText').value;
+            saveState();
+            alert('Završno pismo i lokacija su uspešno sačuvani za sve buduće verzije!');
+        }
+
+        function saveLevelSettings(lvlIdx) {
+            gameState.levels[lvlIdx].nextLocationName = document.getElementById(`adminLvlName_${lvlIdx}`).value;
+            gameState.levels[lvlIdx].googleQuery = document.getElementById(`adminLvlQuery_${lvlIdx}`).value;
+            gameState.levels[lvlIdx].clue = document.getElementById(`adminLvlClue_${lvlIdx}`).value;
+            gameState.levels[lvlIdx].code = document.getElementById(`adminLvlCode_${lvlIdx}`).value;
+            gameState.levels[lvlIdx].finalSolution = document.getElementById(`adminLvlFinal_${lvlIdx}`).value;
+
+            ['A', 'B', 'C', 'D'].forEach(colKey => {
+                gameState.levels[lvlIdx].cols[colKey].fields = [
+                    document.getElementById(`lvl_${lvlIdx}_${colKey}_f0`).value,
+                    document.getElementById(`lvl_${lvlIdx}_${colKey}_f1`).value,
+                    document.getElementById(`lvl_${lvlIdx}_${colKey}_f2`).value,
+                    document.getElementById(`lvl_${lvlIdx}_${colKey}_f3`).value
+                ];
+                gameState.levels[lvlIdx].cols[colKey].solution = document.getElementById(`lvl_${lvlIdx}_${colKey}_sol`).value;
+            });
+
+            saveState();
+            alert(`Nivo ${lvlIdx + 1} i lokacija su uspešno sačuvani za sve buduće verzije!`);
+        }
+
+        function resetGame() {
+            if (confirm('Da li sigurno želiš da resetuješ igru? (Izabrane lokacije i admin šifra ostaju sačuvani.)')) {
+                const keptPass = gameState.adminPassword || 'ljubav';
+                savePersistentLocations(gameState);
+                let freshState = applyPersistentLocations(JSON.parse(JSON.stringify(defaultState)));
+                freshState.adminPassword = keptPass;
+                
+                safeRemoveLocal('nasa_prica_state');
+                safeRemoveSession('nasa_prica_session_active');
+                safeRemoveSession('nasa_prica_admin_open');
+                if (useFirebase && dbRef) {
+                    dbRef.set(freshState);
+                }
+                safeSetLocal('nasa_prica_state', JSON.stringify(freshState));
+                location.reload();
+            }
+        }
+
+        if (isAdminOpen) {
+            openAdminPanel();
+        } else {
+            render();
+        }
+    </script>
+</body>
+</html>
