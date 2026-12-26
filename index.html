@@ -435,6 +435,9 @@
         function renderColumn(colKey, colData, openedArr, isSolved, levelIdx) {
             let bgColor = isSolved ? 'bg-green-900/40 border-green-500' : 'bg-slate-900/80 border-blue-500/30';
             let btnColor = isSolved ? 'bg-green-600 text-white' : 'bg-green-600 hover:bg-green-500 text-white';
+            let inputStyle = isSolved 
+                ? 'bg-green-400 border-green-600 text-black font-bold' 
+                : 'bg-slate-800 border-slate-700 text-white';
             
             return `
                 <div class="${bgColor} border p-3 rounded-xl shadow-md flex flex-col justify-between">
@@ -449,7 +452,7 @@
                         </div>
                     </div>
                     <div>
-                        <input type="text" id="input_${colKey}_${levelIdx}" placeholder="Rešenje ${colKey}" value="${isSolved ? colData.solution : ''}" ${isSolved ? 'disabled' : ''} class="w-full bg-slate-800 border border-slate-700 rounded text-xs px-2 py-1.5 text-white uppercase mb-1.5 focus:outline-none">
+                        <input type="text" id="input_${colKey}_${levelIdx}" placeholder="Rešenje ${colKey}" value="${isSolved ? colData.solution : ''}" ${isSolved ? 'disabled' : ''} class="w-full ${inputStyle} border rounded text-xs px-2 py-1.5 uppercase mb-1.5 focus:outline-none">
                         <button id="btn_${colKey}_${levelIdx}" onclick="checkColumn(${levelIdx}, '${colKey}')" ${isSolved ? 'disabled' : ''} class="w-full py-1 ${btnColor} rounded text-xs font-bold transition">Proveri</button>
                     </div>
                 </div>
@@ -472,10 +475,16 @@
         function checkColumn(levelIdx, colKey) {
             const lvl = gameState.levels[levelIdx];
             const inputElem = document.getElementById(`input_${colKey}_${levelIdx}`);
-            const inputVal = inputElem.value;
+            const inputVal = sanitize(inputElem.value);
+            const solutionVal = sanitize(lvl.cols[colKey].solution);
             const btnElem = document.getElementById(`btn_${colKey}_${levelIdx}`);
+
+            // Razdvaja rešenje na reči (npr. ["SRPSKA", "NOVA", "GODINA"])
+            const solutionWords = solutionVal.split(/\s+/).filter(w => w.length > 0);
+            // Prihvata ako je uneto puno rešenje ILI bar jedna cela reč iz rešenja (npr. "SRPSKA", "NOVA" ili "GODINA")
+            const isMatch = inputVal.length > 0 && (inputVal === solutionVal || solutionWords.includes(inputVal));
             
-            if (sanitize(inputVal) === sanitize(lvl.cols[colKey].solution)) {
+            if (isMatch) {
                 lvl.colSolved[colKey] = true;
                 lvl.opened[colKey] = [true, true, true, true];
                 btnElem.className = "w-full py-1 bg-green-600 text-white rounded text-xs font-bold transition";
