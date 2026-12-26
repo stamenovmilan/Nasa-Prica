@@ -63,7 +63,7 @@
 
     <!-- Logika aplikacije i sinhronizacija -->
     <script>
-        // Bezbedno skladište prilagođeno za Viber WebView (sprečava pucanje ako je storage blokiran)
+        // Bezbedno skladište prilagođeno za Viber WebView
         const memoryFallback = {};
         function safeGetLocal(key) {
             try { return localStorage.getItem(key); } catch (e) { return memoryFallback[key] || null; }
@@ -206,7 +206,6 @@
             }
         };
 
-        // Pomoćne funkcije za trajno čuvanje lokacija
         function savePersistentLocations(state) {
             const locConfig = {
                 levels: state.levels.map(l => ({
@@ -249,7 +248,6 @@
             if (rawState) savedState = JSON.parse(rawState);
         } catch (e) {}
 
-        // Uvek prvo učitaj lokalno sačuvano stanje (ili defaultState), ali NE pregazi Firebase pri otvaranju!
         let gameState = savedState ? savedState : JSON.parse(JSON.stringify(defaultState));
         if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
         gameState = applyPersistentLocations(gameState);
@@ -268,43 +266,36 @@
             }
         } catch (e) {}
 
-        function saveState() {
+        // Čuvanje sa jasnom potvrdom ili greškom ako Firebase odbije upis
+        function saveState(successMsg) {
             savePersistentLocations(gameState);
             safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
             if (bc) {
                 try { bc.postMessage(gameState); } catch (e) {}
             }
             if (useFirebase && dbRef) {
-                dbRef.set(gameState);
+                dbRef.set(gameState)
+                    .then(() => {
+                        if (successMsg) alert(successMsg);
+                    })
+                    .catch((error) => {
+                        alert("GREŠKA pri čuvanju u Firebase bazu!\n" + error.message + "\n\nProveri Firebase Rules (treba da bude .read: true i .write: true).");
+                    });
+            } else if (successMsg) {
+                alert(successMsg + " (Samo lokalno - Firebase nije povezan)");
             }
         }
 
+        // Uvek slušaj promene iz Firebase-a i odmah osveži ekran
         if (useFirebase && dbRef) {
             dbRef.on('value', (snapshot) => {
                 const cloudState = snapshot.val();
                 if (cloudState) {
-                    let currentLvl = gameState.currentLevel;
-                    let currentTimes = gameState.levelTimes;
-                    let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
-                    
                     gameState = cloudState;
                     if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
                     savePersistentLocations(gameState);
-                    
-                    if (isSessionActive && currentOpened) {
-                        gameState.currentLevel = currentLvl;
-                        gameState.levelTimes = currentTimes;
-                        gameState.levels.forEach((lvl, idx) => {
-                            if (currentOpened[idx]) {
-                                lvl.opened = currentOpened[idx].opened;
-                                lvl.colSolved = currentOpened[idx].colSolved;
-                                lvl.finalSolved = currentOpened[idx].finalSolved;
-                            }
-                        });
-                    }
-
                     safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
-                    
+
                     if (isAdminOpen) {
                         openAdminPanel();
                     } else {
@@ -314,28 +305,15 @@
                     // Tek ako je Firebase baza potpuno prazna, upiši defaultState
                     dbRef.set(gameState);
                 }
+            }, (error) => {
+                console.error("Firebase read error:", error);
             });
         }
 
         if (bc) {
             bc.onmessage = (event) => {
-                let currentLvl = gameState.currentLevel;
-                let currentTimes = gameState.levelTimes;
-                let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
-                
                 gameState = event.data;
                 if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
-                if (isSessionActive && currentOpened) {
-                    gameState.currentLevel = currentLvl;
-                    gameState.levelTimes = currentTimes;
-                    gameState.levels.forEach((lvl, idx) => {
-                        if (currentOpened[idx]) {
-                            lvl.opened = currentOpened[idx].opened;
-                            lvl.colSolved = currentOpened[idx].colSolved;
-                            lvl.finalSolved = currentOpened[idx].finalSolved;
-                        }
-                    });
-                }
                 safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
                 if (isAdminOpen) {
                     openAdminPanel();
@@ -885,24 +863,8 @@
                 dbRef.once('value').then((snapshot) => {
                     const cloudState = snapshot.val();
                     if (cloudState) {
-                        let currentLvl = gameState.currentLevel;
-                        let currentTimes = gameState.levelTimes;
-                        let currentOpened = gameState.levels ? gameState.levels.map(l => ({ opened: l.opened, colSolved: l.colSolved, finalSolved: l.finalSolved })) : null;
-                        
                         gameState = cloudState;
                         if (!gameState.adminPassword) gameState.adminPassword = "ljubav";
-                        
-                        if (isSessionActive && currentOpened) {
-                            gameState.currentLevel = currentLvl;
-                            gameState.levelTimes = currentTimes;
-                            gameState.levels.forEach((lvl, idx) => {
-                                if (currentOpened[idx]) {
-                                    lvl.opened = currentOpened[idx].opened;
-                                    lvl.colSolved = currentOpened[idx].colSolved;
-                                    lvl.finalSolved = currentOpened[idx].finalSolved;
-                                }
-                            });
-                        }
                         openAdminPanel();
                     }
                 });
@@ -931,8 +893,7 @@
             }
 
             gameState.adminPassword = newPass.toLowerCase();
-            saveState();
-            alert('Administratorska šifra je uspešno promenjena!');
+            saveState('Administratorska šifra je uspešno promenjena i sačuvana u bazi!');
             openAdminPanel();
         }
 
@@ -940,16 +901,14 @@
             gameState.homeMessage.title = document.getElementById('adminHomeTitle').value;
             gameState.homeMessage.badge = document.getElementById('adminHomeBadge').value;
             gameState.homeMessage.text = document.getElementById('adminHomeText').value;
-            saveState();
-            alert('Početna poruka uspešno sačuvana i poslata u bazu!');
+            saveState('Početna poruka je uspešno sačuvana u Firebase bazi!');
         }
 
         function saveFinalSettings() {
             gameState.finalLetter.location = document.getElementById('adminFinalLoc').value;
             gameState.finalLetter.googleQuery = document.getElementById('adminFinalQuery').value;
             gameState.finalLetter.text = document.getElementById('adminFinalText').value;
-            saveState();
-            alert('Završno pismo i lokacija su uspešno sačuvani za sve buduće verzije!');
+            saveState('Završno pismo i lokacija su uspešno sačuvani u Firebase bazi!');
         }
 
         function saveLevelSettings(lvlIdx) {
@@ -969,8 +928,7 @@
                 gameState.levels[lvlIdx].cols[colKey].solution = document.getElementById(`lvl_${lvlIdx}_${colKey}_sol`).value;
             });
 
-            saveState();
-            alert(`Nivo ${lvlIdx + 1} i lokacija su uspešno sačuvani za sve buduće verzije!`);
+            saveState(`Nivo ${lvlIdx + 1} i lokacija su uspešno sačuvani u Firebase bazi!`);
         }
 
         function resetGame() {
@@ -984,10 +942,11 @@
                 safeRemoveSession('nasa_prica_session_active');
                 safeRemoveSession('nasa_prica_admin_open');
                 if (useFirebase && dbRef) {
-                    dbRef.set(freshState);
+                    dbRef.set(freshState).then(() => location.reload());
+                } else {
+                    safeSetLocal('nasa_prica_state', JSON.stringify(freshState));
+                    location.reload();
                 }
-                safeSetLocal('nasa_prica_state', JSON.stringify(freshState));
-                location.reload();
             }
         }
 
