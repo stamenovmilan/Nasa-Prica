@@ -302,7 +302,6 @@
                         render();
                     }
                 } else {
-                    // Tek ako je Firebase baza potpuno prazna, upiši defaultState
                     dbRef.set(gameState);
                 }
             }, (error) => {
@@ -479,9 +478,7 @@
             const solutionVal = sanitize(lvl.cols[colKey].solution);
             const btnElem = document.getElementById(`btn_${colKey}_${levelIdx}`);
 
-            // Razdvaja rešenje na reči (npr. ["SRPSKA", "NOVA", "GODINA"])
             const solutionWords = solutionVal.split(/\s+/).filter(w => w.length > 0);
-            // Prihvata ako je uneto puno rešenje ILI bar jedna cela reč iz rešenja (npr. "SRPSKA", "NOVA" ili "GODINA")
             const isMatch = inputVal.length > 0 && (inputVal === solutionVal || solutionWords.includes(inputVal));
             
             if (isMatch) {
@@ -855,7 +852,7 @@
                     </div>
 
                     <div class="border-t border-slate-700 pt-3">
-                        <button onclick="resetGame()" class="w-full py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition">Resetuj celu igru</button>
+                        <button onclick="resetGame()" class="w-full py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition">Resetuj samo napredak igre</button>
                     </div>
                 </div>
             `;
@@ -940,21 +937,45 @@
             saveState(`Nivo ${lvlIdx + 1} i lokacija su uspešno sačuvani u Firebase bazi!`);
         }
 
+        // Resetuje ISKLJUČIVO napredak igre, vreme i otvorena polja — tekstovi, šifre, kolone i lokacije ostaju netaknuti!
         function resetGame() {
-            if (confirm('Da li sigurno želiš da resetuješ igru? (Izabrane lokacije i admin šifra ostaju sačuvani.)')) {
-                const keptPass = gameState.adminPassword || 'ljubav';
-                savePersistentLocations(gameState);
-                let freshState = applyPersistentLocations(JSON.parse(JSON.stringify(defaultState)));
-                freshState.adminPassword = keptPass;
-                
-                safeRemoveLocal('nasa_prica_state');
-                safeRemoveSession('nasa_prica_session_active');
-                safeRemoveSession('nasa_prica_admin_open');
+            if (confirm('Da li sigurno želiš da vratiš igru na početak? (Svi tvoji tekstovi, rešenja, šifre i lokacije ostaju sačuvani.)')) {
+                gameState.currentLevel = 0;
+                gameState.pendingLevelIdx = 0;
+                gameState.startTime = null;
+                gameState.elapsedSeconds = 0;
+                gameState.levelTimes = {};
+
+                gameState.levels.forEach(lvl => {
+                    lvl.opened = {
+                        A: [false, false, false, false],
+                        B: [false, false, false, false],
+                        C: [false, false, false, false],
+                        D: [false, false, false, false]
+                    };
+                    lvl.colSolved = { A: false, B: false, C: false, D: false };
+                    lvl.finalSolved = false;
+                });
+
+                safeSetSession('nasa_prica_admin_open', 'false');
+                safeSetLocal('nasa_prica_state', JSON.stringify(gameState));
+
+                if (bc) {
+                    try { bc.postMessage(gameState); } catch (e) {}
+                }
+
                 if (useFirebase && dbRef) {
-                    dbRef.set(freshState).then(() => location.reload());
+                    dbRef.set(gameState)
+                        .then(() => {
+                            isAdminOpen = false;
+                            render();
+                        })
+                        .catch((error) => {
+                            alert("GREŠKA pri resetovanju u Firebase bazi!\n" + error.message);
+                        });
                 } else {
-                    safeSetLocal('nasa_prica_state', JSON.stringify(freshState));
-                    location.reload();
+                    isAdminOpen = false;
+                    render();
                 }
             }
         }
